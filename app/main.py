@@ -18,6 +18,7 @@ from app.schemas import (
     EmployeeResponse,
     EmployeeTransferRequest,
 )
+from app.services.ai_advisor import generate_onboarding_guide
 from app.services.os_executor import ExecutionResult, deprovision_user, provision_user
 
 load_dotenv()
@@ -321,13 +322,23 @@ def onboard_employee(
             detail=f"OS account provisioning failed: {os_result.stderr}",
         )
 
+    default_apps = json.loads(role["default_apps"])
+    guide_result = generate_onboarding_guide(
+        full_name=payload.full_name,
+        username=username,
+        department_name=dept["name"],
+        role_name=role["name"],
+        os_group=role["os_group"],
+        default_apps=default_apps,
+    )
+
     with db:
         cursor = db.execute(
             """
             INSERT INTO employees (
-                employee_code, full_name, username, email, department_id, role_id, status
+                employee_code, full_name, username, email, department_id, role_id, status, onboarding_guide
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')
+            VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
             """,
             (
                 employee_code,
@@ -336,6 +347,7 @@ def onboard_employee(
                 email,
                 payload.department_id,
                 payload.role_id,
+                guide_result.guide_text,
             ),
         )
         new_employee_id = cursor.lastrowid
@@ -352,6 +364,8 @@ def onboard_employee(
                 "department": dept["name"],
                 "role": role["name"],
                 "os_group": role["os_group"],
+                "onboarding_guide_source": guide_result.source,
+                "onboarding_guide_model": guide_result.model,
                 "dry_run": os_result.dry_run,
                 "stdout": os_result.stdout,
             },
