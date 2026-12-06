@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Automated IAM &amp; Zero-Touch User Lifecycle Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tab-panel.hidden {
+      display: none;
+    }
+    .modal-backdrop.hidden {
+      display: none;
+    }
+    .guide-prose h3 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 0.35rem;
+    }
+    .guide-prose p {
+      margin-bottom: 0.65rem;
+      line-height: 1.6;
+    }
+    .guide-prose ul, .guide-prose ol {
+      margin: 0.4rem 0 0.85rem 1.25rem;
+    }
+    .guide-prose ul {
+      list-style-type: disc;
+    }
+    .guide-prose ol {
+      list-style-type: decimal;
+    }
+    .guide-prose li {
+      margin-bottom: 0.3rem;
+      line-height: 1.5;
+    }
+    .guide-prose code {
+      background: #e2e8f0;
+      padding: 0.1rem 0.35rem;
+      border-radius: 0.25rem;
+      font-size: 0.85em;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900">
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white shadow-md">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500 font-bold text-white shadow">
+          IAM
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight sm:text-xl">
+            Automated IAM &amp; Zero-Touch User Lifecycle Portal
+          </h1>
+          <p class="text-xs text-slate-300">
+            Kolaborasi HR &amp; IT Security &bull; Tata Kelola Akses Berbasis Least Privilege
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span
+          id="env-mode-badge"
+          class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40"
+        >
+          <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+          Memeriksa Mode...
+        </span>
+        <a
+          href="/docs"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+        >
+          Swagger API
+        </a>
+        <button
+          id="btn-global-refresh"
+          type="button"
+          class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+        >
+          Muat Ulang Data
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="border-t border-slate-800 bg-slate-900/95">
+      <div class="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 sm:px-6 lg:px-8" role="tablist">
+        <button
+          type="button"
+          data-tab="overview"
+          class="tab-btn whitespace-nowrap border-b-2 border-indigo-400 px-4 py-3 text-sm font-semibold text-white"
+        >
+          Dasbor Ringkasan
+        </button>
+        <button
+          type="button"
+          data-tab="onboarding"
+          class="tab-btn whitespace-nowrap border-b-2 border-transparent px-4 py-3 text-sm font-medium text-slate-300 hover:text-white"
+        >
+          Formulir Onboarding HR
+        </button>
+        <button
+          type="button"
+          data-tab="directory"
+          class="tab-btn whitespace-nowrap border-b-2 border-transparent px-4 py-3 text-sm font-medium text-slate-300 hover:text-white"
+        >
+          Direktori Karyawan Aktif
+        </button>
+        <button
+          type="button"
+          data-tab="access-requests"
+          class="tab-btn flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-4 py-3 text-sm font-medium text-slate-300 hover:text-white"
+        >
+          <span>Antrean Persetujuan Lintas Divisi</span>
+          <span
+            id="nav-pending-badge"
+            class="hidden rounded-full bg-rose-500 px-2 py-0.5 text-xs font-bold text-white"
+          >0</span>
+        </button>
+        <button
+          type="button"
+          data-tab="audit-logs"
+          class="tab-btn whitespace-nowrap border-b-2 border-transparent px-4 py-3 text-sm font-medium text-slate-300 hover:text-white"
+        >
+          Log Audit Keamanan
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Global Toast Container -->
+  <div id="toast-container" class="fixed right-4 top-4 z-50 flex max-w-md flex-col gap-2"></div>
+
+  <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <!-- TAB 1: Dasbor Ringkasan -->
+    <section id="tab-overview" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Karyawan Aktif</p>
+          <p id="metric-active-employees" class="mt-2 text-3xl font-bold text-emerald-600">0</p>
+          <p class="mt-1 text-xs text-slate-500">Akun berstatus ACTIVE di direktori</p>
+        </div>
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Akun Nonaktif</p>
+          <p id="metric-inactive-employees" class="mt-2 text-3xl font-bold text-slate-700">0</p>
+          <p class="mt-1 text-xs text-slate-500">Akun hasil proses offboarding</p>
+        </div>
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Persetujuan Tertunda</p>
+          <p id="metric-pending-requests" class="mt-2 text-3xl font-bold text-amber-600">0</p>
+          <p class="mt-1 text-xs text-slate-500">Pengajuan akses menunggu tinjauan IT/Manajer</p>
+        </div>
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Log Audit</p>
+          <p id="metric-total-audits" class="mt-2 text-3xl font-bold text-indigo-600">0</p>
+          <p class="mt-1 text-xs text-slate-500">Peristiwa siklus hidup &amp; tata kelola tercatat</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <!-- Pending Approvals Quick Widget -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="mb-4 flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Antrean Persetujuan Mendesak</h2>
+              <p class="text-xs text-slate-500">Permintaan akses lintas divisi berstatus PENDING</p>
+            </div>
+            <button
+              type="button"
+              onclick="switchTab('access-requests')"
+              class="text-xs font-semibold text-indigo-600 hover:text-indigo-500"
+            >
+              Kelola Semua &rarr;
+            </button>
+          </div>
+          <div id="overview-pending-list" class="space-y-3 text-sm text-slate-600">
+            Memuat data...
+          </div>
+        </div>
+
+        <!-- Recent Audit Activity Widget -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="mb-4 flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Aktivitas Keamanan Terbaru</h2>
+              <p class="text-xs text-slate-500">5 log audit terakhir dari sistem</p>
+            </div>
+            <button
+              type="button"
+              onclick="switchTab('audit-logs')"
+              class="text-xs font-semibold text-indigo-600 hover:text-indigo-500"
+            >
+              Lihat Log Lengkap &rarr;
+            </button>
+          </div>
+          <div id="overview-recent-audits" class="space-y-2.5 text-sm text-slate-600">
+            Memuat data...
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Actions Banner -->
+      <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-5">
+        <div>
+          <h3 class="text-sm font-bold text-indigo-950">Alur Otomatisasi Zero-Touch IAM</h3>
+          <p class="text-xs text-indigo-800">
+            Daftarkan karyawan baru untuk memicu pembuatan akun OS, grup peran, dan panduan orientasi AI secara otomatis.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onclick="switchTab('onboarding')"
+            class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500"
+          >
+            + Onboard Karyawan Baru
+          </button>
+          <button
+            type="button"
+            onclick="switchTab('directory')"
+            class="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+          >
+            Buka Direktori Karyawan
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Formulir Onboarding HR -->
+    <section id="tab-onboarding" class="tab-panel hidden">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
+          <h2 class="text-lg font-bold text-slate-900">Formulir Onboarding Karyawan Baru (HR)</h2>
+          <p class="mt-1 text-xs text-slate-500">
+            Sistem akan otomatis membuat kode karyawan, username standar, grup OS, dan panduan orientasi AI.
+          </p>
+
+          <form id="onboard-form" class="mt-5 space-y-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label for="onboard-full-name" class="block text-xs font-semibold text-slate-700">
+                  Nama Lengkap <span class="text-rose-500">*</span>
+                </label>
+                <input
+                  id="onboard-full-name"
+                  type="text"
+                  required
+                  minlength="2"
+                  placeholder="Contoh: Budi Santoso"
+                  class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </div>
+              <div>
+                <label for="onboard-email" class="block text-xs font-semibold text-slate-700">
+                  Email Perusahaan (Opsional)
+                </label>
+                <input
+                  id="onboard-email"
+                  type="email"
+                  placeholder="Otomatis dari username jika kosong"
+                  class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label for="onboard-department" class="block text-xs font-semibold text-slate-700">
+                  Divisi <span class="text-rose-500">*</span>
+                </label>
+                <select
+                  id="onboard-department"
+                  required
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                ></select>
+              </div>
+              <div>
+                <label for="onboard-role" class="block text-xs font-semibold text-slate-700">
+                  Jabatan / Peran <span class="text-rose-500">*</span>
+                </label>
+                <select
+                  id="onboard-role"
+                  required
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                ></select>
+              </div>
+            </div>
+
+            <div>
+              <label for="onboard-actor" class="block text-xs font-semibold text-slate-700">
+                Petugas HR / Aktor
+              </label>
+              <input
+                id="onboard-actor"
+                type="text"
+                value="HR_PORTAL"
+                required
+                class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 sm:max-w-xs"
+              />
+            </div>
+
+            <div class="flex items-center gap-3 pt-2">
+              <button
+                id="btn-submit-onboard"
+                type="submit"
+                class="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-50"
+              >
+                Proses Onboarding Zero-Touch
+              </button>
+              <button
+                type="reset"
+                class="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            </div>
+          </form>
+
+          <!-- Last Onboard Result Banner -->
+          <div id="onboard-result-card" class="mt-6 hidden rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p id="onboard-result-title" class="text-sm font-bold text-emerald-900"></p>
+                <p id="onboard-result-meta" class="mt-1 text-xs text-emerald-800"></p>
+              </div>
+              <button
+                id="btn-preview-new-guide"
+                type="button"
+                class="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600"
+              >
+                Baca Panduan AI
+              </button>
+            </div>
+            <pre
+              id="onboard-result-stdout"
+              class="mt-3 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-emerald-300"
+            ></pre>
+          </div>
+        </div>
+
+        <!-- Live Role Matrix Preview -->
+        <aside class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-900">Pratinjau Matriks Peran</h3>
+          <p class="mt-1 text-xs text-slate-500">
+            Hak akses sistem dan aplikasi bawaan yang akan diberikan otomatis.
+          </p>
+          <div id="onboard-role-preview" class="mt-4 space-y-3 text-sm text-slate-700">
+            Pilih divisi dan peran untuk melihat detail.
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 3: Direktori Karyawan Aktif -->
+    <section id="tab-directory" class="tab-panel hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Direktori Karyawan &amp; Manajemen Siklus Hidup</h2>
+          <p class="text-xs text-slate-500">
+            Tinjau profil, baca panduan orientasi AI, lakukan mutasi divisi, atau offboarding instan.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            id="dir-search"
+            type="search"
+            placeholder="Cari nama, kode, username..."
+            class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+          <select
+            id="dir-status-filter"
+            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          >
+            <option value="ACTIVE" selected>Hanya ACTIVE</option>
+            <option value="INACTIVE">Hanya INACTIVE</option>
+            <option value="ALL">Semua Status</option>
+          </select>
+          <select
+            id="dir-dept-filter"
+            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          >
+            <option value="">Semua Divisi</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-3">Karyawan</th>
+                <th class="px-4 py-3">Divisi &amp; Peran</th>
+                <th class="px-4 py-3">Grup OS &amp; Risiko</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3 text-right">Aksi Cepat</th>
+              </tr>
+            </thead>
+            <tbody id="directory-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Antrean Persetujuan Lintas Divisi -->
+    <section id="tab-access-requests" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <!-- Submit Cross-Department Access Form -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900">Ajukan Akses Tambahan / Lintas Divisi</h2>
+          <p class="mt-1 text-xs text-slate-500">
+            AI Advisor akan mengevaluasi prinsip least privilege dan memberikan skor risiko sebelum masuk antrean.
+          </p>
+          <form id="access-request-form" class="mt-4 space-y-3.5">
+            <div>
+              <label for="ar-employee" class="block text-xs font-semibold text-slate-700">
+                Karyawan Aktif <span class="text-rose-500">*</span>
+              </label>
+              <select
+                id="ar-employee"
+                required
+                class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              ></select>
+            </div>
+            <div>
+              <label for="ar-role" class="block text-xs font-semibold text-slate-700">
+                Peran Tambahan yang Diminta <span class="text-rose-500">*</span>
+              </label>
+              <select
+                id="ar-role"
+                required
+                class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              ></select>
+            </div>
+            <div>
+              <label for="ar-justification" class="block text-xs font-semibold text-slate-700">
+                Alasan Bisnis <span class="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="ar-justification"
+                rows="3"
+                required
+                minlength="5"
+                placeholder="Jelaskan kebutuhan operasional dan durasi akses yang diperlukan..."
+                class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              ></textarea>
+            </div>
+            <button
+              id="btn-submit-access-request"
+              type="submit"
+              class="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+            >
+              Kirim &amp; Analisis Risiko AI
+            </button>
+          </form>
+        </div>
+
+        <!-- Access Request Queue & History -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Antrean Peninjauan &amp; Riwayat Pengajuan</h2>
+              <p class="text-xs text-slate-500">
+                Persetujuan akan langsung mengeksekusi skrip penambahan grup OS dan mencatat log audit.
+              </p>
+            </div>
+            <select
+              id="ar-status-filter"
+              class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="PENDING">Hanya PENDING</option>
+              <option value="APPROVED">APPROVED</option>
+              <option value="REJECTED">REJECTED</option>
+            </select>
+          </div>
+          <div id="access-requests-list" class="space-y-4"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: Log Audit Keamanan -->
+    <section id="tab-audit-logs" class="tab-panel hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Log Audit Keamanan &amp; Kepatuhan</h2>
+          <p class="text-xs text-slate-500">
+            Catatan otomatis seluruh proses onboarding, mutasi, persetujuan akses, dan offboarding.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            id="audit-action-filter"
+            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          >
+            <option value="">Semua Aksi</option>
+            <option value="ONBOARD">ONBOARD</option>
+            <option value="TRANSFER">TRANSFER</option>
+            <option value="OFFBOARD">OFFBOARD</option>
+            <option value="ACCESS_REQUEST_CREATED">ACCESS_REQUEST_CREATED</option>
+            <option value="ACCESS_REQUEST_APPROVED">ACCESS_REQUEST_APPROVED</option>
+            <option value="ACCESS_REQUEST_REJECTED">ACCESS_REQUEST_REJECTED</option>
+          </select>
+          <button
+            type="button"
+            onclick="loadAuditLogs()"
+            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Segarkan Log
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-3">Waktu (UTC)</th>
+                <th class="px-4 py-3">Aksi</th>
+                <th class="px-4 py-3">Aktor</th>
+                <th class="px-4 py-3">Target</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Detail</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL 1: Onboarding Guide Preview -->
+  <div
+    id="modal-guide"
+    class="modal-backdrop fixed inset-0 z-40 flex hidden items-center justify-center bg-slate-900/60 p-4"
+  >
+    <div class="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <div>
+          <h3 id="modal-guide-title" class="text-base font-bold text-slate-900">Panduan Orientasi Personal (AI)</h3>
+          <p id="modal-guide-subtitle" class="text-xs text-slate-500"></p>
+        </div>
+        <button
+          type="button"
+          onclick="closeModal('modal-guide')"
+          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        >
+          &#10005;
+        </button>
+      </div>
+      <div id="modal-guide-body" class="guide-prose max-h-[65vh] overflow-y-auto px-6 py-5 text-sm text-slate-700"></div>
+      <div class="flex justify-end border-t border-slate-200 bg-slate-50 px-6 py-3">
+        <button
+          type="button"
+          onclick="closeModal('modal-guide')"
+          class="rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700"
+        >
+          Tutup
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Transfer Employee -->
+  <div
+    id="modal-transfer"
+    class="modal-backdrop fixed inset-0 z-40 flex hidden items-center justify-center bg-slate-900/60 p-4"
+  >
+    <div class="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <h3 class="text-base font-bold text-slate-900">Mutasi Divisi / Perubahan Peran</h3>
+        <button
+          type="button"
+          onclick="closeModal('modal-transfer')"
+          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        >
+          &#10005;
+        </button>
+      </div>
+      <form id="transfer-form" class="space-y-4 px-6 py-5">
+        <input id="transfer-emp-id" type="hidden" />
+        <p id="transfer-emp-info" class="rounded-lg bg-slate-50 p-3 text-xs text-slate-700"></p>
+        <div>
+          <label for="transfer-department" class="block text-xs font-semibold text-slate-700">Divisi Tujuan</label>
+          <select id="transfer-department" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
+        </div>
+        <div>
+          <label for="transfer-role" class="block text-xs font-semibold text-slate-700">Peran Tujuan</label>
+          <select id="transfer-role" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
+        </div>
+        <div>
+          <label for="transfer-reason" class="block text-xs font-semibold text-slate-700">Alasan Mutasi</label>
+          <input
+            id="transfer-reason"
+            type="text"
+            placeholder="Contoh: Rotasi internal tim"
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onclick="closeModal('modal-transfer')"
+            class="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+          >
+            Simpan Mutasi &amp; Sinkronkan Grup OS
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Quick Offboarding Confirmation -->
+  <div
+    id="modal-offboard"
+    class="modal-backdrop fixed inset-0 z-40 flex hidden items-center justify-center bg-slate-900/60 p-4"
+  >
+    <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <h3 class="text-base font-bold text-rose-700">Konfirmasi Offboarding Karyawan</h3>
+        <button
+          type="button"
+          onclick="closeModal('modal-offboard')"
+          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        >
+          &#10005;
+        </button>
+      </div>
+      <form id="offboard-form" class="space-y-4 px-6 py-5">
+        <input id="offboard-emp-id" type="hidden" />
+        <p id="offboard-emp-info" class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900"></p>
+        <div>
+          <label for="offboard-reason" class="block text-xs font-semibold text-slate-700">Alasan Berhenti</label>
+          <input
+            id="offboard-reason"
+            type="text"
+            placeholder="Contoh: Mengundurkan diri / Kontrak berakhir"
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label for="offboard-actor" class="block text-xs font-semibold text-slate-700">Pelaksana (IT Admin)</label>
+          <input
+            id="offboard-actor"
+            type="text"
+            value="IT_ADMIN"
+            required
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onclick="closeModal('modal-offboard')"
+            class="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            class="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+          >
+            Nonaktifkan &amp; Cabut Akses
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Review Cross-Department Access Request -->
+  <div
+    id="modal-review"
+    class="modal-backdrop fixed inset-0 z-40 flex hidden items-center justify-center bg-slate-900/60 p-4"
+  >
+    <div class="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <h3 id="review-modal-title" class="text-base font-bold text-slate-900">Tinjau Pengajuan Akses</h3>
+        <button
+          type="button"
+          onclick="closeModal('modal-review')"
+          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        >
+          &#10005;
+        </button>
+      </div>
+      <form id="review-form" class="space-y-4 px-6 py-5">
+        <input id="review-req-id" type="hidden" />
+        <input id="review-decision" type="hidden" />
+        <div id="review-req-summary" class="rounded-lg bg-slate-50 p-3 text-xs text-slate-700"></div>
+        <div>
+          <label for="review-by" class="block text-xs font-semibold text-slate-700">Peninjau (Manajer / IT Admin)</label>
+          <input
+            id="review-by"
+            type="text"
+            value="IT_SECURITY_LEAD"
+            required
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label for="review-notes" class="block text-xs font-semibold text-slate-700">Catatan Keputusan</label>
+          <textarea
+            id="review-notes"
+            rows="2"
+            placeholder="Catatan alasan persetujuan atau penolakan..."
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          ></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onclick="closeModal('modal-review')"
+            class="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            id="review-submit-btn"
+            type="submit"
+            class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+          >
+            Konfirmasi Keputusan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      departments: [],
+      roles: [],
+      employees: [],
+      accessRequests: [],
+      auditLogs: [],
+      lastOnboardedEmployee: null,
+      activeTab: "overview",
+    };
+
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return "";
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function apiRequest(url, options = {}) {
+      const response = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        ...options,
+      });
+      const text = await response.text();
+      let payload = null;
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch {
+        payload = { detail: text };
+      }
+      if (!response.ok) {
+        const message =
+          (payload && (payload.detail || payload.message)) ||
+          `Permintaan gagal (HTTP ${response.status})`;
+        throw new Error(typeof message === "string" ? message : JSON.stringify(message));
+      }
+      return payload;
+    }
+
+    function showToast(message, type = "success") {
+      const container = document.getElementById("toast-container");
+      const palette = {
+        success: "border-emerald-300 bg-emerald-50 text-emerald-900",
+        error: "border-rose-300 bg-rose-50 text-rose-900",
+        info: "border-indigo-300 bg-indigo-50 text-indigo-900",
+      };
+      const el = document.createElement("div");
+      el.className = `rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition ${palette[type] || palette.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.remove();
+      }, 4500);
+    }
+
+    function riskBadge(level) {
+      const styles = {
+        LOW: "bg-emerald-100 text-emerald-800",
+        MEDIUM: "bg-amber-100 text-amber-800",
+        HIGH: "bg-orange-100 text-orange-800",
+        CRITICAL: "bg-rose-100 text-rose-800",
+      };
+      return `<span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${styles[level] || "bg-slate-100 text-slate-700"}">${escapeHtml(level || "-")}</span>`;
+    }
+
+    function statusBadge(status) {
+      const styles = {
+        ACTIVE: "bg-emerald-100 text-emerald-800",
+        INACTIVE: "bg-slate-200 text-slate-700",
+        PENDING: "bg-amber-100 text-amber-800",
+        APPROVED: "bg-emerald-100 text-emerald-800",
+        REJECTED: "bg-rose-100 text-rose-800",
+        SIMULATED: "bg-indigo-100 text-indigo-800",
+        SUCCESS: "bg-emerald-100 text-emerald-800",
+        FAILED: "bg-rose-100 text-rose-800",
+      };
+      return `<span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${styles[status] || "bg-slate-100 text-slate-700"}">${escapeHtml(status)}</span>`;
+    }
+
+    function renderInlineMarkdown(escapedText) {
+      return escapedText
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/`([^`]+?)`/g, "<code>$1</code>");
+    }
+
+    function markdownToSafeHtml(markdown) {
+      if (!markdown) {
+        return '<p class="text-slate-500">Panduan orientasi belum tersedia untuk profil ini.</p>';
+      }
+      const lines = markdown.split(/\r?\n/);
+      const html = [];
+      let listType = null;
+
+      const closeList = () => {
+        if (listType) {
+          html.push(`</${listType}>`);
+          listType = null;
+        }
+      };
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+          closeList();
+          continue;
+        }
+        const escaped = renderInlineMarkdown(escapeHtml(line));
+        if (line.startsWith("### ")) {
+          closeList();
+          html.push(`<h3>${renderInlineMarkdown(escapeHtml(line.slice(4)))}</h3>`);
+        } else if (line.startsWith("- ")) {
+          if (listType !== "ul") {
+            closeList();
+            listType = "ul";
+            html.push("<ul>");
+          }
+          html.push(`<li>${renderInlineMarkdown(escapeHtml(line.slice(2)))}</li>`);
+        } else if (/^\d+\.\s+/.test(line)) {
+          if (listType !== "ol") {
+            closeList();
+            listType = "ol";
+            html.push("<ol>");
+          }
+          html.push(`<li>${renderInlineMarkdown(escapeHtml(line.replace(/^\d+\.\s+/, "")))}</li>`);
+        } else {
+          closeList();
+          html.push(`<p>${escaped}</p>`);
+        }
+      }
+      closeList();
+      return html.join("");
+    }
+
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("hidden", panel.id !== `tab-${tabName}`);
+      });
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle("border-indigo-400", active);
+        btn.classList.toggle("text-white", active);
+        btn.classList.toggle("font-semibold", active);
+        btn.classList.toggle("border-transparent", !active);
+        btn.classList.toggle("text-slate-300", !active);
+        btn.classList.toggle("font-medium", !active);
+      });
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove("hidden");
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add("hidden");
+    }
+
+    function populateRoleSelect(selectEl, deptId) {
+      const filtered = state.roles.filter((r) => String(r.department_id) === String(deptId));
+      selectEl.innerHTML = filtered
+        .map(
+          (r) =>
+            `<option value="${r.id}">${escapeHtml(r.name)} (${escapeHtml(r.risk_level)})</option>`
+        )
+        .join("");
+    }
+
+    function updateOnboardRolePreview() {
+      const roleId = document.getElementById("onboard-role").value;
+      const role = state.roles.find((r) => String(r.id) === String(roleId));
+      const previewEl = document.getElementById("onboard-role-preview");
+      if (!role) {
+        previewEl.innerHTML = '<p class="text-xs text-slate-500">Pilih peran untuk melihat detail.</p>';
+        return;
+      }
+      const apps = (role.default_apps || [])
+        .map(
+          (app) =>
+            `<span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">${escapeHtml(app)}</span>`
+        )
+        .join("");
+      previewEl.innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-slate-900">${escapeHtml(role.name)}</span>
+            ${riskBadge(role.risk_level)}
+          </div>
+          <p class="text-xs text-slate-600">${escapeHtml(role.description || "")}</p>
+          <div class="text-xs">
+            <span class="font-semibold text-slate-700">Grup OS:</span>
+            <code class="rounded bg-slate-200 px-1.5 py-0.5 text-slate-800">${escapeHtml(role.os_group)}</code>
+          </div>
+          <div>
+            <p class="mb-1.5 text-xs font-semibold text-slate-700">Aplikasi Bawaan:</p>
+            <div class="flex flex-wrap gap-1.5">${apps}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOverview() {
+      const activeCount = state.employees.filter((e) => e.status === "ACTIVE").length;
+      const inactiveCount = state.employees.filter((e) => e.status === "INACTIVE").length;
+      const pendingRequests = state.accessRequests.filter((r) => r.status === "PENDING");
+
+      document.getElementById("metric-active-employees").textContent = activeCount;
+      document.getElementById("metric-inactive-employees").textContent = inactiveCount;
+      document.getElementById("metric-pending-requests").textContent = pendingRequests.length;
+      document.getElementById("metric-total-audits").textContent = state.auditLogs.length;
+
+      const navBadge = document.getElementById("nav-pending-badge");
+      navBadge.textContent = pendingRequests.length;
+      navBadge.classList.toggle("hidden", pendingRequests.length === 0);
+
+      const pendingContainer = document.getElementById("overview-pending-list");
+      if (pendingRequests.length === 0) {
+        pendingContainer.innerHTML =
+          '<p class="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">Tidak ada pengajuan akses yang menunggu peninjauan.</p>';
+      } else {
+        pendingContainer.innerHTML = pendingRequests
+          .slice(0, 4)
+          .map(
+            (req) => `
+            <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
+              <div>
+                <p class="text-xs font-bold text-slate-900">
+                  ${escapeHtml(req.employee_name)} &rarr; ${escapeHtml(req.requested_role_name)}
+                </p>
+                <p class="text-[11px] text-slate-500">
+                  ${escapeHtml(req.current_department_name)} &rarr; ${escapeHtml(req.requested_department_name)}
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                ${riskBadge(req.risk_level)}
+                <span class="text-xs font-bold text-slate-700">${escapeHtml(req.risk_score)}/100</span>
+              </div>
+            </div>
+          `
+          )
+          .join("");
+      }
+
+      const auditContainer = document.getElementById("overview-recent-audits");
+      if (state.auditLogs.length === 0) {
+        auditContainer.innerHTML =
+          '<p class="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">Belum ada peristiwa audit yang tercatat.</p>';
+      } else {
+        auditContainer.innerHTML = state.auditLogs
+          .slice(0, 5)
+          .map(
+            (log) => `
+            <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-semibold text-slate-800">
+                  ${escapeHtml(log.action)} &bull; ${escapeHtml(log.target_username || "-")}
+                </p>
+                <p class="text-[11px] text-slate-500">${escapeHtml(log.actor)} &bull; ${escapeHtml(log.created_at)}</p>
+              </div>
+              ${statusBadge(log.status)}
+            </div>
+          `
+          )
+          .join("");
+      }
+    }
+
+    function renderDirectory() {
+      const search = document.getElementById("dir-search").value.trim().toLowerCase();
+      const statusFilter = document.getElementById("dir-status-filter").value;
+      const deptFilter = document.getElementById("dir-dept-filter").value;
+
+      const filtered = state.employees.filter((emp) => {
+        if (statusFilter !== "ALL" && emp.status !== statusFilter) return false;
+        if (deptFilter && String(emp.department_id) !== deptFilter) return false;
+        if (search) {
+          const hay = `${emp.full_name} ${emp.username} ${emp.employee_code} ${emp.role_name}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById("directory-table-body");
+      if (filtered.length === 0) {
+        tbody.innerHTML =
+          '<tr><td colspan="5" class="px-4 py-8 text-center text-xs text-slate-500">Tidak ada data karyawan sesuai filter.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map((emp) => {
+          const isActive = emp.status === "ACTIVE";
+          return `
+            <tr class="hover:bg-slate-50/70">
+              <td class="px-4 py-3.5">
+                <div class="font-semibold text-slate-900">${escapeHtml(emp.full_name)}</div>
+                <div class="text-xs text-slate-500">
+                  <span class="font-mono font-medium text-indigo-700">${escapeHtml(emp.employee_code)}</span>
+                  &bull; ${escapeHtml(emp.username)}
+                </div>
+                <div class="text-[11px] text-slate-400">${escapeHtml(emp.email)}</div>
+              </td>
+              <td class="px-4 py-3.5">
+                <div class="font-medium text-slate-800">${escapeHtml(emp.role_name)}</div>
+                <div class="text-xs text-slate-500">${escapeHtml(emp.department_name)}</div>
+              </td>
+              <td class="px-4 py-3.5">
+                <div class="mb-1 font-mono text-xs text-slate-700">${escapeHtml(emp.os_group)}</div>
+                ${riskBadge(emp.risk_level)}
+              </td>
+              <td class="px-4 py-3.5">
+                ${statusBadge(emp.status)}
+                ${emp.offboarded_at ? `<div class="mt-1 text-[11px] text-slate-400">Offboard: ${escapeHtml(emp.offboarded_at)}</div>` : ""}
+              </td>
+              <td class="px-4 py-3.5 text-right">
+                <div class="flex flex-wrap justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onclick="openGuideModal(${emp.id})"
+                    class="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Panduan AI
+                  </button>
+                  ${
+                    isActive
+                      ? `
+                        <button
+                          type="button"
+                          onclick="openTransferModal(${emp.id})"
+                          class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          Mutasi
+                        </button>
+                        <button
+                          type="button"
+                          onclick="openOffboardModal(${emp.id})"
+                          class="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
+                        >
+                          Offboard
+                        </button>
+                      `
+                      : ""
+                  }
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    function renderAccessRequests() {
+      // Populate active employees & roles for request form
+      const activeEmployees = state.employees.filter((e) => e.status === "ACTIVE");
+      const empSelect = document.getElementById("ar-employee");
+      const currentEmpVal = empSelect.value;
+      empSelect.innerHTML = activeEmployees.length
+        ? activeEmployees
+            .map(
+              (e) =>
+                `<option value="${e.id}">${escapeHtml(e.full_name)} (${escapeHtml(e.department_name)} - ${escapeHtml(e.role_name)})</option>`
+            )
+            .join("")
+        : '<option value="">Tidak ada karyawan aktif</option>';
+      if (currentEmpVal && activeEmployees.some((e) => String(e.id) === currentEmpVal)) {
+        empSelect.value = currentEmpVal;
+      }
+
+      const roleSelect = document.getElementById("ar-role");
+      const currentRoleVal = roleSelect.value;
+      roleSelect.innerHTML = state.roles
+        .map(
+          (r) =>
+            `<option value="${r.id}">[${escapeHtml(r.department_code)}] ${escapeHtml(r.name)} (${escapeHtml(r.risk_level)})</option>`
+        )
+        .join("");
+      if (currentRoleVal) roleSelect.value = currentRoleVal;
+
+      const filter = document.getElementById("ar-status-filter").value;
+      const filtered = state.accessRequests.filter(
+        (r) => filter === "ALL" || r.status === filter
+      );
+
+      const container = document.getElementById("access-requests-list");
+      if (filtered.length === 0) {
+        container.innerHTML =
+          '<p class="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-500">Belum ada data pengajuan akses sesuai filter.</p>';
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map((req) => {
+          const notesHtml = (req.least_privilege_notes || [])
+            .map((note) => `<li>${escapeHtml(note)}</li>`)
+            .join("");
+
+          return `
+            <div class="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-bold text-slate-900">
+                      #${req.id} &bull; ${escapeHtml(req.employee_name)}
+                    </span>
+                    ${statusBadge(req.status)}
+                    ${
+                      req.is_cross_department
+                        ? '<span class="rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-bold text-purple-800">Lintas Divisi</span>'
+                        : ""
+                    }
+                  </div>
+                  <p class="mt-1 text-xs text-slate-600">
+                    Peran saat ini: <strong>${escapeHtml(req.current_role_name)}</strong> (${escapeHtml(req.current_department_name)})
+                    &rarr; Meminta: <strong>${escapeHtml(req.requested_role_name)}</strong> (${escapeHtml(req.requested_department_name)}, grup <code>${escapeHtml(req.requested_os_group)}</code>)
+                  </p>
+                </div>
+                <div class="text-right">
+                  <div class="flex items-center justify-end gap-1.5">
+                    ${riskBadge(req.risk_level)}
+                    <span class="text-xs font-bold text-slate-800">Skor: ${escapeHtml(req.risk_score)}/100</span>
+                  </div>
+                  ${req.ai_recommendation ? `<p class="mt-1 text-[11px] font-semibold text-slate-500">Saran AI: ${escapeHtml(req.ai_recommendation)}</p>` : ""}
+                </div>
+              </div>
+
+              <div class="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                <span class="font-semibold">Alasan Bisnis:</span> ${escapeHtml(req.business_justification)}
+              </div>
+
+              ${
+                req.risk_warning
+                  ? `<div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">${escapeHtml(req.risk_warning)}</div>`
+                  : ""
+              }
+
+              <div class="text-xs text-slate-600 space-y-1">
+                <p><span class="font-semibold text-slate-800">Analisis AI:</span> ${escapeHtml(req.ai_analysis || "-")}</p>
+                ${notesHtml ? `<ul class="list-disc pl-5 text-[11px] text-slate-500">${notesHtml}</ul>` : ""}
+              </div>
+
+              ${
+                req.status === "PENDING"
+                  ? `
+                    <div class="flex flex-wrap justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onclick="openReviewModal(${req.id}, 'REJECTED')"
+                        class="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        Tolak Pengajuan
+                      </button>
+                      <button
+                        type="button"
+                        onclick="openReviewModal(${req.id}, 'APPROVED')"
+                        class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                      >
+                        Setujui &amp; Berikan Akses OS
+                      </button>
+                    </div>
+                  `
+                  : `
+                    <div class="border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                      Ditinjau oleh <strong>${escapeHtml(req.reviewed_by || "-")}</strong> pada ${escapeHtml(req.reviewed_at || "-")}
+                      ${req.review_notes ? ` &bull; Catatan: "${escapeHtml(req.review_notes)}"` : ""}
+                    </div>
+                  `
+              }
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function formatAuditDetails(raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        return Object.entries(parsed)
+          .slice(0, 4)
+          .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)
+          .join(" | ");
+      } catch {
+        return raw;
+      }
+    }
+
+    function renderAuditLogs() {
+      const tbody = document.getElementById("audit-table-body");
+      if (state.auditLogs.length === 0) {
+        tbody.innerHTML =
+          '<tr><td colspan="6" class="px-4 py-8 text-center text-xs text-slate-500">Belum ada log audit.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = state.auditLogs
+        .map(
+          (log) => `
+          <tr class="hover:bg-slate-50/70">
+            <td class="whitespace-nowrap px-4 py-3 text-xs text-slate-500">${escapeHtml(log.created_at)}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-xs font-bold text-slate-800">${escapeHtml(log.action)}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-xs text-slate-700">${escapeHtml(log.actor)}</td>
+            <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-indigo-700">${escapeHtml(log.target_username || "-")}</td>
+            <td class="whitespace-nowrap px-4 py-3">${statusBadge(log.status)}</td>
+            <td class="max-w-md truncate px-4 py-3 text-xs text-slate-600" title="${escapeHtml(log.details)}">
+              ${escapeHtml(formatAuditDetails(log.details))}
+            </td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+
+    function openGuideModal(employeeId) {
+      const emp = state.employees.find((e) => e.id === employeeId) || state.lastOnboardedEmployee;
+      if (!emp) return;
+      document.getElementById("modal-guide-title").textContent = `Panduan Orientasi AI: ${emp.full_name}`;
+      document.getElementById("modal-guide-subtitle").textContent =
+        `${emp.employee_code} • ${emp.role_name} (${emp.department_name})`;
+      document.getElementById("modal-guide-body").innerHTML = markdownToSafeHtml(emp.onboarding_guide);
+      openModal("modal-guide");
+    }
+
+    function openTransferModal(employeeId) {
+      const emp = state.employees.find((e) => e.id === employeeId);
+      if (!emp) return;
+      document.getElementById("transfer-emp-id").value = emp.id;
+      document.getElementById("transfer-emp-info").textContent =
+        `Karyawan: ${emp.full_name} (${emp.employee_code}) • Posisi saat ini: ${emp.department_name} / ${emp.role_name} (${emp.os_group})`;
+      const deptSelect = document.getElementById("transfer-department");
+      deptSelect.value = String(emp.department_id);
+      populateRoleSelect(document.getElementById("transfer-role"), emp.department_id);
+      document.getElementById("transfer-role").value = String(emp.role_id);
+      document.getElementById("transfer-reason").value = "";
+      openModal("modal-transfer");
+    }
+
+    function openOffboardModal(employeeId) {
+      const emp = state.employees.find((e) => e.id === employeeId);
+      if (!emp) return;
+      document.getElementById("offboard-emp-id").value = emp.id;
+      document.getElementById("offboard-emp-info").textContent =
+        `Anda akan menonaktifkan akun '${emp.username}' (${emp.full_name}) dan mencabut akses grup '${emp.os_group}' beserta grup tambahan yang disetujui.`;
+      document.getElementById("offboard-reason").value = "";
+      openModal("modal-offboard");
+    }
+
+    function openReviewModal(requestId, decision) {
+      const req = state.accessRequests.find((r) => r.id === requestId);
+      if (!req) return;
+      document.getElementById("review-req-id").value = req.id;
+      document.getElementById("review-decision").value = decision;
+      const isApprove = decision === "APPROVED";
+      document.getElementById("review-modal-title").textContent = isApprove
+        ? `Setujui Pengajuan #${req.id}`
+        : `Tolak Pengajuan #${req.id}`;
+      document.getElementById("review-req-summary").innerHTML = `
+        <strong>${escapeHtml(req.employee_name)}</strong> meminta peran
+        <strong>${escapeHtml(req.requested_role_name)}</strong> (${escapeHtml(req.requested_department_name)}).<br/>
+        Skor Risiko AI: <strong>${escapeHtml(req.risk_score)}/100 (${escapeHtml(req.risk_level)})</strong>
+      `;
+      const btn = document.getElementById("review-submit-btn");
+      btn.textContent = isApprove ? "Konfirmasi Setujui & Provisioning" : "Konfirmasi Tolak Pengajuan";
+      btn.className = isApprove
+        ? "rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+        : "rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500";
+      document.getElementById("review-notes").value = "";
+      openModal("modal-review");
+    }
+
+    async function loadHealth() {
+      const health = await apiRequest("/api/health");
+      const badge = document.getElementById("env-mode-badge");
+      if (health.dry_run) {
+        badge.className =
+          "inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40";
+        badge.innerHTML = '<span class="h-2 w-2 rounded-full bg-amber-400"></span>Mode Simulasi (DRY_RUN=True)';
+      } else {
+        badge.className =
+          "inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40";
+        badge.innerHTML = '<span class="h-2 w-2 rounded-full bg-emerald-400"></span>Mode Eksekusi Nyata';
+      }
+    }
+
+    async function loadMasterData() {
+      const [departments, roles] = await Promise.all([
+        apiRequest("/api/departments"),
+        apiRequest("/api/roles"),
+      ]);
+      state.departments = departments;
+      state.roles = roles;
+
+      const deptOptions = departments
+        .map((d) => `<option value="${d.id}">${escapeHtml(d.name)} (${escapeHtml(d.code)})</option>`)
+        .join("");
+
+      const onboardDept = document.getElementById("onboard-department");
+      onboardDept.innerHTML = deptOptions;
+      if (departments.length > 0) {
+        populateRoleSelect(document.getElementById("onboard-role"), departments[0].id);
+        updateOnboardRolePreview();
+      }
+
+      document.getElementById("transfer-department").innerHTML = deptOptions;
+      document.getElementById("dir-dept-filter").innerHTML =
+        `<option value="">Semua Divisi</option>${deptOptions}`;
+    }
+
+    async function loadAuditLogs() {
+      const actionFilter = document.getElementById("audit-action-filter").value;
+      const query = actionFilter ? `?action=${encodeURIComponent(actionFilter)}` : "";
+      state.auditLogs = await apiRequest(`/api/audit-logs${query}`);
+      renderAuditLogs();
+      renderOverview();
+    }
+
+    async function refreshOperationalData() {
+      const actionFilter = document.getElementById("audit-action-filter").value;
+      const auditQuery = actionFilter ? `?action=${encodeURIComponent(actionFilter)}` : "";
+      const [employees, accessRequests, auditLogs] = await Promise.all([
+        apiRequest("/api/employees"),
+        apiRequest("/api/access-requests"),
+        apiRequest(`/api/audit-logs${auditQuery}`),
+      ]);
+      state.employees = employees;
+      state.accessRequests = accessRequests;
+      state.auditLogs = auditLogs;
+
+      renderOverview();
+      renderDirectory();
+      renderAccessRequests();
+      renderAuditLogs();
+    }
+
+    // Event Bindings
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById("btn-global-refresh").addEventListener("click", async () => {
+      try {
+        await refreshOperationalData();
+        showToast("Data portal berhasil diperbarui.", "info");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    document.getElementById("onboard-department").addEventListener("change", (e) => {
+      populateRoleSelect(document.getElementById("onboard-role"), e.target.value);
+      updateOnboardRolePreview();
+    });
+
+    document.getElementById("onboard-role").addEventListener("change", updateOnboardRolePreview);
+
+    document.getElementById("transfer-department").addEventListener("change", (e) => {
+      populateRoleSelect(document.getElementById("transfer-role"), e.target.value);
+    });
+
+    document.getElementById("dir-search").addEventListener("input", renderDirectory);
+    document.getElementById("dir-status-filter").addEventListener("change", renderDirectory);
+    document.getElementById("dir-dept-filter").addEventListener("change", renderDirectory);
+    document.getElementById("ar-status-filter").addEventListener("change", renderAccessRequests);
+    document.getElementById("audit-action-filter").addEventListener("change", () => {
+      loadAuditLogs().catch((err) => showToast(err.message, "error"));
+    });
+
+    document.getElementById("onboard-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btn-submit-onboard");
+      btn.disabled = true;
+      try {
+        const emailRaw = document.getElementById("onboard-email").value.trim();
+        const result = await apiRequest("/api/employees/onboard", {
+          method: "POST",
+          body: JSON.stringify({
+            full_name: document.getElementById("onboard-full-name").value,
+            email: emailRaw || null,
+            department_id: Number(document.getElementById("onboard-department").value),
+            role_id: Number(document.getElementById("onboard-role").value),
+            actor: document.getElementById("onboard-actor").value,
+          }),
+        });
+        state.lastOnboardedEmployee = result.employee;
+        document.getElementById("onboard-result-card").classList.remove("hidden");
+        document.getElementById("onboard-result-title").textContent = result.message;
+        document.getElementById("onboard-result-meta").textContent =
+          `Username: ${result.employee.username} • Email: ${result.employee.email} • Grup OS: ${result.employee.os_group}`;
+        document.getElementById("onboard-result-stdout").textContent =
+          result.os_execution.map((x) => x.stdout).join("\n") || "OK";
+        document.getElementById("onboard-full-name").value = "";
+        document.getElementById("onboard-email").value = "";
+        await refreshOperationalData();
+        showToast(result.message, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-preview-new-guide").addEventListener("click", () => {
+      if (state.lastOnboardedEmployee) {
+        openGuideModal(state.lastOnboardedEmployee.id);
+      }
+    });
+
+    document.getElementById("transfer-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const empId = document.getElementById("transfer-emp-id").value;
+      try {
+        const result = await apiRequest(`/api/employees/${empId}/transfer`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            department_id: Number(document.getElementById("transfer-department").value),
+            role_id: Number(document.getElementById("transfer-role").value),
+            reason: document.getElementById("transfer-reason").value || null,
+            actor: "HR_PORTAL",
+          }),
+        });
+        closeModal("modal-transfer");
+        await refreshOperationalData();
+        showToast(result.message, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    document.getElementById("offboard-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const empId = document.getElementById("offboard-emp-id").value;
+      try {
+        const result = await apiRequest(`/api/employees/${empId}/offboard`, {
+          method: "POST",
+          body: JSON.stringify({
+            reason: document.getElementById("offboard-reason").value || null,
+            actor: document.getElementById("offboard-actor").value,
+          }),
+        });
+        closeModal("modal-offboard");
+        await refreshOperationalData();
+        showToast(result.message, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    document.getElementById("access-request-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btn-submit-access-request");
+      btn.disabled = true;
+      try {
+        const created = await apiRequest("/api/access-requests", {
+          method: "POST",
+          body: JSON.stringify({
+            employee_id: Number(document.getElementById("ar-employee").value),
+            requested_role_id: Number(document.getElementById("ar-role").value),
+            business_justification: document.getElementById("ar-justification").value,
+            actor: "EMPLOYEE_PORTAL",
+          }),
+        });
+        document.getElementById("ar-justification").value = "";
+        await refreshOperationalData();
+        showToast(
+          `Pengajuan #${created.id} dibuat (Skor Risiko AI: ${created.risk_score}/100 - ${created.risk_level}).`,
+          created.risk_level === "HIGH" || created.risk_level === "CRITICAL" ? "info" : "success"
+        );
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("review-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const reqId = document.getElementById("review-req-id").value;
+      const decision = document.getElementById("review-decision").value;
+      try {
+        const res = await apiRequest(`/api/access-requests/${reqId}/review`, {
+          method: "POST",
+          body: JSON.stringify({
+            decision,
+            reviewed_by: document.getElementById("review-by").value,
+            review_notes: document.getElementById("review-notes").value || null,
+          }),
+        });
+        closeModal("modal-review");
+        await refreshOperationalData();
+        showToast(res.message, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    async function initPortal() {
+      try {
+        await Promise.all([loadHealth(), loadMasterData()]);
+        await refreshOperationalData();
+      } catch (err) {
+        showToast(`Gagal memuat portal: ${err.message}`, "error");
+      }
+    }
+
+    initPortal();
+  </script>
+</body>
+</html>

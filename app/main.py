@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import json
 import os
+from pathlib import Path
 import re
 import sqlite3
 from typing import Literal
@@ -8,6 +9,7 @@ import unicodedata
 
 from dotenv import load_dotenv
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 
 from app.database import get_db, initialize_database
 from app.schemas import (
@@ -29,6 +31,7 @@ load_dotenv()
 
 DRY_RUN = os.getenv("DRY_RUN", "True").strip().lower() in ("true", "1", "yes")
 DEFAULT_EMAIL_DOMAIN = os.getenv("COMPANY_EMAIL_DOMAIN", "corp.local").strip() or "corp.local"
+INDEX_HTML_PATH = Path(__file__).resolve().parent.parent / "templates" / "index.html"
 
 EMPLOYEE_SELECT_SQL = """
     SELECT
@@ -264,6 +267,17 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+
+@app.get("/", response_class=HTMLResponse, tags=["Web Portal"])
+def serve_portal() -> HTMLResponse:
+    """Serve the HR & IT Collaboration Web Portal."""
+    if not INDEX_HTML_PATH.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Portal template not found.",
+        )
+    return HTMLResponse(content=INDEX_HTML_PATH.read_text(encoding="utf-8"))
 
 
 @app.get("/api/health", tags=["Health"])
