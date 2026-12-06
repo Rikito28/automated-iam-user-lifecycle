@@ -85,7 +85,11 @@ CREATE TABLE IF NOT EXISTS access_requests (
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
     risk_score INTEGER CHECK (risk_score IS NULL OR (risk_score >= 0 AND risk_score <= 100)),
     risk_level TEXT CHECK (risk_level IS NULL OR risk_level IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
+    ai_recommendation TEXT CHECK (
+        ai_recommendation IS NULL OR ai_recommendation IN ('APPROVE', 'REVIEW_CAREFULLY', 'REJECT')
+    ),
     ai_analysis TEXT,
+    least_privilege_notes TEXT,
     reviewed_by TEXT,
     review_notes TEXT,
     requested_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -284,6 +288,14 @@ def init_db(db_path: Path | None = None) -> None:
                 conn.execute(
                     "CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_employee_code ON employees(employee_code)"
                 )
+            ar_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(access_requests)").fetchall()
+            }
+            if "ai_recommendation" not in ar_columns:
+                conn.execute("ALTER TABLE access_requests ADD COLUMN ai_recommendation TEXT")
+            if "least_privilege_notes" not in ar_columns:
+                conn.execute("ALTER TABLE access_requests ADD COLUMN least_privilege_notes TEXT")
     finally:
         conn.close()
 

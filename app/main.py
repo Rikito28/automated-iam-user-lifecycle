@@ -11,6 +11,10 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Query, status
 
 from app.database import get_db, initialize_database
 from app.schemas import (
+    AccessRequestCreate,
+    AccessRequestResponse,
+    AccessRequestReview,
+    AccessRequestReviewResponse,
     AuditLogResponse,
     EmployeeLifecycleActionResponse,
     EmployeeOffboardRequest,
@@ -18,7 +22,7 @@ from app.schemas import (
     EmployeeResponse,
     EmployeeTransferRequest,
 )
-from app.services.ai_advisor import generate_onboarding_guide
+from app.services.ai_advisor import evaluate_access_risk, generate_onboarding_guide
 from app.services.os_executor import ExecutionResult, deprovision_user, provision_user
 
 load_dotenv()
@@ -69,6 +73,93 @@ def _fetch_employee_or_404(db: sqlite3.Connection, employee_id: int) -> Employee
             detail=f"Employee with id={employee_id} not found.",
         )
     return _row_to_employee(row)
+
+
+ACCESS_REQUEST_SELECT_SQL = """
+    SELECT
+        ar.id,
+        ar.employee_id,
+        e.employee_code,
+        e.full_name AS employee_name,
+        e.username AS employee_username,
+        e.department_id AS current_department_id,
+        cd.name AS current_department_name,
+        e.role_id AS current_role_id,
+        cr.name AS current_role_name,
+        ar.requested_role_id,
+        rr.name AS requested_role_name,
+        rr.department_id AS requested_department_id,
+        rd.name AS requested_department_name,
+        rr.os_group AS requested_os_group,
+        rr.default_apps AS requested_default_apps,
+        rr.risk_level AS requested_role_risk_level,
+        CASE WHEN e.department_id != rr.department_id THEN 1 ELSE 0 END AS is_cross_department,
+        ar.business_justification,
+        ar.status,
+        ar.risk_score,
+        ar.risk_level,
+        ar.ai_recommendation,
+        ar.ai_analysis,
+        ar.least_privilege_notes,
+        ar.reviewed_by,
+        ar.review_notes,
+        ar.requested_at,
+        ar.reviewed_at
+    FROM access_requests ar
+    JOIN employees e ON e.id = ar.employee_id
+    JOIN departments cd ON cd.id = e.department_id
+    JOIN roles cr ON cr.id = e.role_id
+    JOIN roles rr ON rr.id = ar.requested_role_id
+    JOIN departments rd ON rd.id = rr.department_id
+"""
+
+
+def _build_risk_warning(
+    *,
+    is_cross_department: bool,
+    risk_level: str | None,
+    risk_score: int | None,
+) -> str | None:
+    """Build a concise risk warning string when elevated or cross-department risk is detected."""
+    if risk_level in ("HIGH", "CRITICAL"):
+        scope = "lintas divisi " if is_cross_department else ""
+        return (
+            f"Peringatan Risiko {risk_level} ({risk_score}/100): "
+            f"Akses {scope}berisiko tinggi terhadap prinsip least privilege."
+        )
+    if risk_level == "MEDIUM" or is_cross_department:
+        scope = "lintas divisi, " if is_cross_department else ""
+        return (
+            f"Perlu Peninjauan ({risk_level}, {risk_score}/100): "
+            f"Permintaan {scope}memerlukan verifikasi manajer."
+        )
+    return None
+
+
+def _row_to_access_request(row: sqlite3.Row) -> AccessRequestResponse:
+    """Convert a joined access_requests row into an AccessRequestResponse model."""
+    data = dict(row)
+    data["requested_default_apps"] = json.loads(data["requested_default_apps"])
+    data["is_cross_department"] = bool(data["is_cross_department"])
+    notes_raw = data.get("least_privilege_notes")
+    data["least_privilege_notes"] = json.loads(notes_raw) if notes_raw else []
+    data["risk_warning"] = _build_risk_warning(
+        is_cross_department=data["is_cross_department"],
+        risk_level=data.get("risk_level"),
+        risk_score=data.get("risk_score"),
+    )
+    return AccessRequestResponse(**data)
+
+
+def _fetch_access_request_or_404(db: sqlite3.Connection, request_id: int) -> AccessRequestResponse:
+    """Fetch a single access request record or raise HTTP 404."""
+    row = db.execute(f"{ACCESS_REQUEST_SELECT_SQL} WHERE ar.id = ?", (request_id,)).fetchone()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Access request with id={request_id} not found.",
+        )
+    return _row_to_access_request(row)
 
 
 def _validate_department_and_role(
@@ -526,10 +617,25 @@ def offboard_employee(
             detail=f"Employee '{current.username}' is already offboarded (INACTIVE).",
         )
 
+    approved_group_rows = db.execute(
+        """
+        SELECT DISTINCT rr.os_group
+        FROM access_requests ar
+        JOIN roles rr ON rr.id = ar.requested_role_id
+        WHERE ar.employee_id = ? AND ar.status = 'APPROVED'
+        """,
+        (employee_id,),
+    ).fetchall()
+    groups_to_revoke = [current.os_group]
+    for grp_row in approved_group_rows:
+        if grp_row["os_group"] not in groups_to_revoke:
+            groups_to_revoke.append(grp_row["os_group"])
+    group_csv = ",".join(groups_to_revoke)
+
     os_result = deprovision_user(
         username=current.username,
         full_name=current.full_name,
-        group_name=current.os_group,
+        group_name=group_csv,
         remove_group_only=False,
     )
 
@@ -543,7 +649,7 @@ def offboard_employee(
                 target_username=current.username,
                 details={
                     "employee_code": current.employee_code,
-                    "os_group": current.os_group,
+                    "os_groups": groups_to_revoke,
                     "reason": request_data.reason,
                     "error": os_result.stderr,
                 },
@@ -576,7 +682,7 @@ def offboard_employee(
                 "full_name": current.full_name,
                 "department": current.department_name,
                 "role": current.role_name,
-                "revoked_os_group": current.os_group,
+                "revoked_os_groups": groups_to_revoke,
                 "reason": request_data.reason,
                 "dry_run": os_result.dry_run,
                 "stdout": os_result.stdout,
@@ -624,3 +730,280 @@ def list_audit_logs(
         tuple(params),
     ).fetchall()
     return [AuditLogResponse(**dict(row)) for row in rows]
+
+
+@app.post(
+    "/api/access-requests",
+    response_model=AccessRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Access Governance"],
+)
+def create_access_request(
+    payload: AccessRequestCreate,
+    db: sqlite3.Connection = Depends(get_db),
+) -> AccessRequestResponse:
+    """Submit an additional role request and evaluate least-privilege risk via AI advisor."""
+    employee = _fetch_employee_or_404(db, payload.employee_id)
+    if employee.status != "ACTIVE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Employee '{employee.username}' is INACTIVE and cannot request additional access.",
+        )
+
+    requested_role = db.execute(
+        """
+        SELECT
+            r.id,
+            r.department_id,
+            d.name AS department_name,
+            r.name,
+            r.os_group,
+            r.default_apps,
+            r.risk_level
+        FROM roles r
+        JOIN departments d ON d.id = r.department_id
+        WHERE r.id = ?
+        """,
+        (payload.requested_role_id,),
+    ).fetchone()
+    if requested_role is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Role with id={payload.requested_role_id} not found.",
+        )
+
+    if employee.role_id == payload.requested_role_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Employee '{employee.username}' already holds role '{requested_role['name']}'.",
+        )
+
+    existing_active_req = db.execute(
+        """
+        SELECT id, status
+        FROM access_requests
+        WHERE employee_id = ? AND requested_role_id = ? AND status IN ('PENDING', 'APPROVED')
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (payload.employee_id, payload.requested_role_id),
+    ).fetchone()
+    if existing_active_req is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"An access request (id={existing_active_req['id']}) for this role already exists "
+                f"with status '{existing_active_req['status']}'."
+            ),
+        )
+
+    requested_apps = json.loads(requested_role["default_apps"])
+    assessment = evaluate_access_risk(
+        employee_name=employee.full_name,
+        current_department=employee.department_name,
+        current_role=employee.role_name,
+        current_apps=employee.default_apps,
+        current_risk_level=employee.risk_level,
+        requested_department=requested_role["department_name"],
+        requested_role=requested_role["name"],
+        requested_apps=requested_apps,
+        requested_risk_level=requested_role["risk_level"],
+        business_justification=payload.business_justification,
+    )
+
+    with db:
+        cursor = db.execute(
+            """
+            INSERT INTO access_requests (
+                employee_id,
+                requested_role_id,
+                business_justification,
+                status,
+                risk_score,
+                risk_level,
+                ai_recommendation,
+                ai_analysis,
+                least_privilege_notes
+            )
+            VALUES (?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.employee_id,
+                payload.requested_role_id,
+                payload.business_justification,
+                assessment.risk_score,
+                assessment.risk_level,
+                assessment.recommendation,
+                assessment.analysis,
+                json.dumps(assessment.least_privilege_notes, ensure_ascii=False),
+            ),
+        )
+        new_request_id = cursor.lastrowid
+        _record_audit_log(
+            db,
+            employee_id=employee.id,
+            action="ACCESS_REQUEST_CREATED",
+            actor=payload.actor,
+            target_username=employee.username,
+            details={
+                "request_id": new_request_id,
+                "requested_role": requested_role["name"],
+                "requested_department": requested_role["department_name"],
+                "requested_os_group": requested_role["os_group"],
+                "cross_department": employee.department_id != requested_role["department_id"],
+                "risk_score": assessment.risk_score,
+                "risk_level": assessment.risk_level,
+                "ai_recommendation": assessment.recommendation,
+                "ai_source": assessment.source,
+            },
+            log_status="SUCCESS",
+        )
+
+    return _fetch_access_request_or_404(db, new_request_id)
+
+
+@app.get(
+    "/api/access-requests",
+    response_model=list[AccessRequestResponse],
+    tags=["Access Governance"],
+)
+def list_access_requests(
+    status_filter: Literal["PENDING", "APPROVED", "REJECTED"] | None = Query(
+        default=None, alias="status"
+    ),
+    employee_id: int | None = Query(default=None, ge=1),
+    db: sqlite3.Connection = Depends(get_db),
+) -> list[AccessRequestResponse]:
+    """List access requests (pending queue and review history) with AI risk details."""
+    conditions: list[str] = []
+    params: list[object] = []
+
+    if status_filter is not None:
+        conditions.append("ar.status = ?")
+        params.append(status_filter)
+    if employee_id is not None:
+        conditions.append("ar.employee_id = ?")
+        params.append(employee_id)
+
+    where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    rows = db.execute(
+        f"""
+        {ACCESS_REQUEST_SELECT_SQL}
+        {where_clause}
+        ORDER BY CASE WHEN ar.status = 'PENDING' THEN 0 ELSE 1 END ASC, ar.id DESC
+        """,
+        tuple(params),
+    ).fetchall()
+    return [_row_to_access_request(row) for row in rows]
+
+
+@app.post(
+    "/api/access-requests/{request_id}/review",
+    response_model=AccessRequestReviewResponse,
+    tags=["Access Governance"],
+)
+def review_access_request(
+    request_id: int,
+    payload: AccessRequestReview,
+    db: sqlite3.Connection = Depends(get_db),
+) -> AccessRequestReviewResponse:
+    """Approve or reject a pending access request and provision OS group on approval."""
+    access_req = _fetch_access_request_or_404(db, request_id)
+    if access_req.status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Access request id={request_id} has already been reviewed ({access_req.status}).",
+        )
+
+    employee = _fetch_employee_or_404(db, access_req.employee_id)
+    os_results: list[ExecutionResult] = []
+
+    if payload.decision == "APPROVED":
+        if employee.status != "ACTIVE":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot approve request because employee '{employee.username}' is INACTIVE.",
+            )
+
+        os_result = provision_user(
+            username=employee.username,
+            full_name=employee.full_name,
+            group_name=access_req.requested_os_group,
+        )
+        os_results.append(os_result)
+
+        if not os_result.success:
+            with db:
+                _record_audit_log(
+                    db,
+                    employee_id=employee.id,
+                    action="ACCESS_REQUEST_APPROVED",
+                    actor=payload.reviewed_by,
+                    target_username=employee.username,
+                    details={
+                        "request_id": request_id,
+                        "requested_role": access_req.requested_role_name,
+                        "requested_os_group": access_req.requested_os_group,
+                        "error": os_result.stderr,
+                    },
+                    log_status="FAILED",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"OS group provisioning failed: {os_result.stderr}",
+            )
+
+        audit_action = "ACCESS_REQUEST_APPROVED"
+        audit_status = os_result.status
+        response_message = (
+            f"Access request #{request_id} approved and group '{access_req.requested_os_group}' "
+            f"provisioned for '{employee.username}'."
+        )
+    else:
+        audit_action = "ACCESS_REQUEST_REJECTED"
+        audit_status = "SUCCESS"
+        response_message = f"Access request #{request_id} rejected by {payload.reviewed_by}."
+
+    with db:
+        db.execute(
+            """
+            UPDATE access_requests
+            SET status = ?,
+                reviewed_by = ?,
+                review_notes = ?,
+                reviewed_at = datetime('now')
+            WHERE id = ?
+            """,
+            (
+                payload.decision,
+                payload.reviewed_by,
+                payload.review_notes,
+                request_id,
+            ),
+        )
+        _record_audit_log(
+            db,
+            employee_id=employee.id,
+            action=audit_action,
+            actor=payload.reviewed_by,
+            target_username=employee.username,
+            details={
+                "request_id": request_id,
+                "decision": payload.decision,
+                "requested_role": access_req.requested_role_name,
+                "requested_department": access_req.requested_department_name,
+                "requested_os_group": access_req.requested_os_group,
+                "risk_score": access_req.risk_score,
+                "risk_level": access_req.risk_level,
+                "review_notes": payload.review_notes,
+                "os_stdout": os_results[0].stdout if os_results else None,
+            },
+            log_status=audit_status,
+        )
+
+    updated_request = _fetch_access_request_or_404(db, request_id)
+    return AccessRequestReviewResponse(
+        message=response_message,
+        access_request=updated_request,
+        os_execution=os_results,
+    )
