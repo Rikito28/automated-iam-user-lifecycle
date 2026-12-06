@@ -518,6 +518,14 @@
           >
             Segarkan Log
           </button>
+          <button
+            id="btn-export-audit-csv"
+            type="button"
+            onclick="exportAuditLogsCsv()"
+            class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500"
+          >
+            Unduh Laporan CSV
+          </button>
         </div>
       </div>
 
@@ -1357,6 +1365,13 @@
       state.auditLogs = await apiRequest(`/api/audit-logs${query}`);
       renderAuditLogs();
       renderOverview();
+    }
+
+    function exportAuditLogsCsv() {
+      const actionFilter = document.getElementById("audit-action-filter").value;
+      const query = actionFilter ? `?action=${encodeURIComponent(actionFilter)}` : "";
+      window.location.href = `/api/audit-logs/export${query}`;
+      showToast("Mengunduh laporan log audit CSV...", "info");
     }
 
     async function refreshOperationalData() {

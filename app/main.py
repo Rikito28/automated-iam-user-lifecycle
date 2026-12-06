@@ -1,5 +1,9 @@
 from contextlib import asynccontextmanager
+import csv
+from datetime import datetime, timezone
+import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -8,8 +12,10 @@ from typing import Literal
 import unicodedata
 
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, status
-from fastapi.responses import HTMLResponse
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import get_db, initialize_database
 from app.schemas import (
@@ -28,6 +34,8 @@ from app.services.ai_advisor import evaluate_access_risk, generate_onboarding_gu
 from app.services.os_executor import ExecutionResult, deprovision_user, provision_user
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 DRY_RUN = os.getenv("DRY_RUN", "True").strip().lower() in ("true", "1", "yes")
 DEFAULT_EMAIL_DOMAIN = os.getenv("COMPANY_EMAIL_DOMAIN", "corp.local").strip() or "corp.local"
@@ -267,6 +275,94 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    _request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    """Return user-friendly validation errors without raw internal tracebacks."""
+    fields = []
+    messages = []
+    for err in exc.errors():
+        loc = ".".join(str(part) for part in err.get("loc", []) if part != "body")
+        msg = err.get("msg", "Invalid input")
+        fields.append({"field": loc or "request", "message": msg})
+        messages.append(f"{loc}: {msg}" if loc else msg)
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={
+            "error": "VALIDATION_ERROR",
+            "detail": "; ".join(messages) if messages else "Data permintaan tidak valid.",
+            "fields": fields,
+        },
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(
+    _request: Request,
+    exc: StarletteHTTPException,
+) -> JSONResponse:
+    """Return consistent JSON structure for HTTP errors."""
+    detail = exc.detail if isinstance(exc.detail, str) else "Permintaan tidak dapat diproses."
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error": "HTTP_ERROR",
+            "status_code": exc.status_code,
+            "detail": detail,
+        },
+    )
+
+
+@app.exception_handler(sqlite3.IntegrityError)
+async def sqlite_integrity_handler(
+    _request: Request,
+    exc: sqlite3.IntegrityError,
+) -> JSONResponse:
+    """Hide raw SQL constraint messages behind a clean conflict response."""
+    logger.warning("Database integrity error: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={
+            "error": "DATA_CONFLICT",
+            "detail": "Data bertentangan dengan batasan integritas atau sudah terdaftar.",
+        },
+    )
+
+
+@app.exception_handler(sqlite3.Error)
+async def sqlite_error_handler(
+    _request: Request,
+    exc: sqlite3.Error,
+) -> JSONResponse:
+    """Log database errors internally and return a safe message to clients."""
+    logger.exception("Database error occurred: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "error": "DATABASE_ERROR",
+            "detail": "Terjadi gangguan pada layanan basis data. Silakan coba kembali.",
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+    _request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Catch unexpected server exceptions so raw tracebacks are never exposed."""
+    logger.exception("Unhandled application error: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "error": "INTERNAL_SERVER_ERROR",
+            "detail": "Terjadi kesalahan internal pada sistem. Silakan hubungi administrator.",
+        },
+    )
 
 
 @app.get("/", response_class=HTMLResponse, tags=["Web Portal"])
@@ -712,6 +808,35 @@ def offboard_employee(
     )
 
 
+def _build_audit_log_filters(
+    employee_id: int | None,
+    action: str | None,
+) -> tuple[str, list[object]]:
+    """Build SQL WHERE clause and parameter list for audit log queries."""
+    conditions: list[str] = []
+    params: list[object] = []
+
+    if employee_id is not None:
+        conditions.append("a.employee_id = ?")
+        params.append(employee_id)
+    if action is not None and action.strip():
+        conditions.append("a.action = ?")
+        params.append(action.strip().upper())
+
+    where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    return where_clause, params
+
+
+def _sanitize_csv_cell(value: object) -> str:
+    """Neutralize leading spreadsheet formula characters when exporting CSV cells."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
 @app.get("/api/audit-logs", response_model=list[AuditLogResponse], tags=["Audit & Governance"])
 def list_audit_logs(
     employee_id: int | None = Query(default=None, ge=1),
@@ -720,30 +845,92 @@ def list_audit_logs(
     db: sqlite3.Connection = Depends(get_db),
 ) -> list[AuditLogResponse]:
     """Return audit logs ordered from newest to oldest."""
-    conditions: list[str] = []
-    params: list[object] = []
-
-    if employee_id is not None:
-        conditions.append("employee_id = ?")
-        params.append(employee_id)
-    if action is not None and action.strip():
-        conditions.append("action = ?")
-        params.append(action.strip().upper())
-
-    where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    where_clause, params = _build_audit_log_filters(employee_id, action)
     params.append(limit)
 
     rows = db.execute(
         f"""
-        SELECT id, employee_id, action, actor, target_username, details, status, created_at
-        FROM audit_logs
+        SELECT a.id, a.employee_id, a.action, a.actor, a.target_username, a.details, a.status, a.created_at
+        FROM audit_logs a
         {where_clause}
-        ORDER BY id DESC
+        ORDER BY a.id DESC
         LIMIT ?
         """,
         tuple(params),
     ).fetchall()
     return [AuditLogResponse(**dict(row)) for row in rows]
+
+
+@app.get("/api/audit-logs/export", tags=["Audit & Governance"])
+def export_audit_logs_csv(
+    employee_id: int | None = Query(default=None, ge=1),
+    action: str | None = Query(default=None),
+    db: sqlite3.Connection = Depends(get_db),
+) -> StreamingResponse:
+    """Export security audit logs as a downloadable UTF-8 CSV compliance report."""
+    where_clause, params = _build_audit_log_filters(employee_id, action)
+    rows = db.execute(
+        f"""
+        SELECT
+            a.id,
+            a.created_at,
+            a.action,
+            a.actor,
+            a.employee_id,
+            e.employee_code,
+            e.full_name AS employee_name,
+            a.target_username,
+            a.status,
+            a.details
+        FROM audit_logs a
+        LEFT JOIN employees e ON e.id = a.employee_id
+        {where_clause}
+        ORDER BY a.id DESC
+        """,
+        tuple(params),
+    ).fetchall()
+
+    buffer = io.StringIO()
+    buffer.write("\ufeff")
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "ID",
+            "Timestamp (UTC)",
+            "Action",
+            "Actor",
+            "Employee ID",
+            "Employee Code",
+            "Employee Name",
+            "Target Username",
+            "Status",
+            "Details",
+        ]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                _sanitize_csv_cell(row["id"]),
+                _sanitize_csv_cell(row["created_at"]),
+                _sanitize_csv_cell(row["action"]),
+                _sanitize_csv_cell(row["actor"]),
+                _sanitize_csv_cell(row["employee_id"]),
+                _sanitize_csv_cell(row["employee_code"]),
+                _sanitize_csv_cell(row["employee_name"]),
+                _sanitize_csv_cell(row["target_username"]),
+                _sanitize_csv_cell(row["status"]),
+                _sanitize_csv_cell(row["details"]),
+            ]
+        )
+
+    buffer.seek(0)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    filename = f"iam_audit_logs_{timestamp}.csv"
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post(
