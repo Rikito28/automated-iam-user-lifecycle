@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS roles (
 
 CREATE TABLE IF NOT EXISTS employees (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_code TEXT NOT NULL UNIQUE,
     full_name TEXT NOT NULL,
     username TEXT NOT NULL UNIQUE,
     email TEXT NOT NULL UNIQUE,
@@ -271,6 +272,18 @@ def init_db(db_path: Path | None = None) -> None:
             # executescript commits implicitly and resets connection state;
             # re-enable foreign_keys on this connection if reused.
             conn.execute("PRAGMA foreign_keys = ON;")
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(employees)").fetchall()
+            }
+            if "employee_code" not in columns:
+                conn.execute("ALTER TABLE employees ADD COLUMN employee_code TEXT")
+                conn.execute(
+                    "UPDATE employees SET employee_code = printf('EMP-%04d', id) WHERE employee_code IS NULL"
+                )
+                conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_employee_code ON employees(employee_code)"
+                )
     finally:
         conn.close()
 
