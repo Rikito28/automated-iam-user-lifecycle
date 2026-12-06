@@ -23,6 +23,26 @@ flowchart LR
     RBAC --> CSV[Ekspor Laporan Audit CSV]
 ```
 
+## Pratinjau Antarmuka Aplikasi
+
+Berikut alur visual pengoperasian portal kolaborasi HR & IT dari dasbor utama hingga jejak audit keamanan:
+
+1. **Dasbor Ringkasan Utama**  
+   Menampilkan 4 kartu indikator metrik (`Karyawan Aktif`, `Akun Nonaktif`, `Persetujuan Tertunda`, dan `Total Log Audit`), penanda mode `DRY_RUN=True`, serta ringkasan antrean dan aktivitas terbaru.  
+   ![Dasbor Ringkasan Portal IAM](docs/01-dashboard.png)
+
+2. **Modal Panduan Orientasi Personal AI**  
+   Setelah karyawan baru di-*onboard*, HR maupun karyawan dapat membuka pratinjau panduan orientasi personal berbasis jabatan, divisi, grup OS, dan daftar aplikasi bawaan langsung dari Direktori Karyawan.  
+   ![Modal Panduan Orientasi AI](docs/02-ai-onboarding-guide.png)
+
+3. **Evaluasi Risiko Hak Akses Minimum Lintas Divisi (AI)**  
+   Setiap permintaan peran lintas divisi otomatis dianalisis prinsip *least privilege* dan *Segregation of Duties* oleh AI Advisor untuk menghasilkan skor risiko (`0–100`), tingkat risiko, rekomendasi, dan peringatan keamanan sebelum disetujui.  
+   ![Analisis Risiko AI Lintas Divisi](docs/03-ai-risk-analysis.png)
+
+4. **Log Audit Keamanan & Ekspor CSV**  
+   Seluruh peristiwa siklus hidup (`ONBOARD`, `ACCESS_REQUEST_CREATED`, `ACCESS_REQUEST_APPROVED`, `OFFBOARD`) tercatat secara kronologis beserta status simulasi/eksekusi OS dan siap diunduh sebagai laporan CSV.  
+   ![Log Audit Keamanan](docs/04-audit-logs.png)
+
 ## Fitur Utama (Versi 1)
 
 * **Manajemen Siklus Hidup Karyawan Menyeluruh:** Mendukung proses *onboarding* otomatis, mutasi divisi/jabatan (`transfer`), serta *offboarding* instan dari satu dasbor web terpadu maupun REST API.
@@ -73,6 +93,11 @@ zero-touch-iam-portal/
 │   └── schemas.py              # Model validasi permintaan & respons Pydantic
 ├── data/
 │   └── iam_portal.db           # Berkas basis data SQLite (terbentuk otomatis saat startup)
+├── docs/
+│   ├── 01-dashboard.png        # Tangkapan layar Dasbor Ringkasan
+│   ├── 02-ai-onboarding-guide.png  # Tangkapan layar Modal Panduan Orientasi AI
+│   ├── 03-ai-risk-analysis.png # Tangkapan layar Analisis Risiko AI Lintas Divisi
+│   └── 04-audit-logs.png       # Tangkapan layar Log Audit Keamanan
 ├── scripts/
 │   ├── provision_user.ps1      # Pembuatan akun lokal & penambahan grup Windows
 │   ├── deprovision_user.ps1    # Pencabutan grup & penonaktifan akun Windows
